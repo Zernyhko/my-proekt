@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Двухфакторная аутентификация</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Exo+2:wght@200;300;400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <style>
+        :root {
+            --accent: #FF7A00;
+            --accent-dim: #CC6200;
+            --accent-bg: rgba(255, 122, 0, 0.06);
+            --accent-border: rgba(255, 122, 0, 0.25);
+            --bg: #000000;
+            --bg-card: #0D0D0D;
+            --border: #222222;
+            --text-primary: #EAEAEA;
+            --text-muted: #777777;
+            --success: #22C55E;
+            --error: #EF4444;
+            --warning: #F59E0B;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Exo 2', sans-serif;
+            background: var(--bg);
+            color: var(--text-primary);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        /* Экраны */
+        .screen {
+            position: fixed; inset: 0;
+            display: flex; align-items: center; justify-content: center;
+            z-index: 10;
+            opacity: 0; pointer-events: none;
+        }
+        .screen.active { opacity: 1; pointer-events: all; }
+
+        /* Карточка */
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 16px;
+            padding: 3rem 2.5rem;
+            max-width: 460px; width: 90%;
+            position: relative;
+        }
+
+        /* Иконка щита */
+        .shield-wrap {
+            width: 80px; height: 80px;
+            margin: 0 auto 2rem;
+            display: flex; align-items: center; justify-content: center;
+            border: 2px solid var(--accent-border);
+            border-radius: 50%;
+        }
+        .shield-wrap i {
+            font-size: 2rem;
+            color: var(--accent);
+        }
+
+        /* Заголовки */
+        .heading-main {
+            font-family: 'Orbitron', monospace;
+            font-weight: 900;
+            font-size: clamp(1.3rem, 3.5vw, 1.7rem);
+            color: var(--accent);
+            line-height: 1.35;
+            text-align: center;
+        }
+        .heading-sub {
+            font-family: 'Orbitron', monospace;
+            font-weight: 700;
+            font-size: 1.2rem;
+            color: var(--accent);
+        }
+
+        /* Кнопка */
+        .btn {
+            display: inline-flex; align-items: center; justify-content: center; gap: 0.6rem;
+            padding: 0.85rem 2.2rem; border: none; border-radius: 10px;
+            font-family: 'Exo 2', sans-serif; font-weight: 600; font-size: 1rem; color: #fff;
+            cursor: pointer;
+            background: var(--accent);
+            letter-spacing: 0.03em;
+        }
+        .btn:hover { background: var(--accent-dim); }
+        .btn:active { background: #B35600; }
+        .btn:disabled { opacity: 0.35; cursor: not-allowed; background: var(--accent); }
+
+        /* Инпут */
+        .input-field {
+            width: 100%; padding: 0.8rem 1rem 0.8rem 2.8rem;
+            background: #080808; border: 1px solid var(--border);
+            border-radius: 10px; color: var(--text-primary);
+            font-family: 'Exo 2', sans-serif; font-size: 0.95rem;
+            outline: none;
+        }
+        .input-field::placeholder { color: var(--text-muted); font-weight: 300; }
+        .input-field:focus { border-color: var(--accent); }
+        .input-field.input-error { border-color: var(--error); }
+        .input-field.input-success { border-color: var(--success); }
+
+        .input-wrap { position: relative; }
+        .input-wrap .input-icon { position: absolute; left: 0.9rem; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 0.9rem; pointer-events: none; }
+        .input-wrap:focus-within .input-icon { color: var(--accent); }
+        .toggle-pw { position: absolute; right: 0.8rem; top: 50%; transform: translateY(-50%); background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.9rem; padding: 4px; }
+        .toggle-pw:hover { color: var(--accent); }
+
+        .strength-bar { display: flex; gap: 4px; margin-top: 8px; }
+        .strength-bar .bar-segment { flex: 1; height: 4px; border-radius: 4px; background: #1a1a1a; }
+        .strength-label { font-size: 0.78rem; font-weight: 500; margin-top: 4px; color: var(--text-muted); }
+
+        /* Тосты */
+        #toast-container { position: fixed; top: 1.5rem; right: 1.5rem; z-index: 999; display: flex; flex-direction: column; gap: 0.6rem; }
+        .toast { padding: 0.8rem 1.2rem; border-radius: 10px; font-size: 0.88rem; font-weight: 500; border: 1px solid; max-width: 360px; display: flex; align-items: center; gap: 0.6rem; }
+        .toast.toast-error { background: rgba(239,68,68,0.1); border-color: rgba(239,68,68,0.3); color: #fca5a5; }
+        .toast.toast-success { background: rgba(34,197,94,0.1); border-color: rgba(34,197,94,0.3); color: #86efac; }
+        .toast.toast-info { background: rgba(255,122,0,0.1); border-color: rgba(255,122,0,0.3); color: #ffb366; }
+        .toast.toast-out { opacity: 0; }
+
+        /* QR */
+        .qr-box { background: #ffffff; border-radius: 12px; padding: 16px; display: inline-flex; align-items: center; justify-content: center; min-width: 200px; min-height: 200px; }
+        .qr-box img { display: block; border-radius: 4px; }
+        .qr-placeholder { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: #999; font-size: 0.8rem; }
+        .qr-placeholder i { font-size: 2rem; }
+
+        .secret-key { font-family: 'Orbitron', monospace; font-size: 0.8rem; letter-spacing: 0.14em; color: var(--accent); background: var(--accent-bg); border: 1px solid var(--accent-border); border-radius: 8px; padding: 0.6rem 0.9rem; word-break: break-all; user-select: all; cursor: text; }
+
+        .totp-cells { display: flex; gap: 8px; justify-content: center; }
+        .totp-cell { width: 48px; height: 56px; text-align: center; font-family: 'Orbitron', monospace; font-size: 1.4rem; font-weight: 700; color: var(--accent); background: #080808; border: 1px solid var(--border); border-radius: 10px; outline: none; caret-color: var(--accent); }
+        .totp-cell:focus { border-color: var(--accent); }
+
+        .timer-ring { width: 36px; height: 36px; position: relative; flex-shrink: 0; }
+        .timer-ring svg { transform: rotate(-90deg); }
+        .timer-ring .ring-bg { fill: none; stroke: #1a1a1a; stroke-width: 3; }
+        .timer-ring .ring-fg { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+        .timer-ring .ring-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-family: 'Orbitron', monospace; font-size: 0.6rem; color: var(--accent); }
+
+        .success-icon { width: 80px; height: 80px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 2rem; color: #fff; }
+
+        .step-indicator { display: flex; align-items: center; gap: 0; margin-bottom: 2rem; }
+        .step-dot { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-family: 'Orbitron', monospace; font-size: 0.7rem; font-weight: 700; border: 2px solid var(--border); color: var(--text-muted); background: #080808; flex-shrink: 0; }
+        .step-dot.active { border-color: var(--accent); color: var(--accent); }
+        .step-dot.done { border-color: var(--success); color: #fff; background: rgba(34,197,94,0.15); }
+        .step-line { flex: 1; height: 2px; background: var(--border); }
+        .step-line.done { background: rgba(34,197,94,0.4); }
+
+        .card.scrollable { max-height: 92vh; overflow-y: auto; }
+        .card.scrollable::-webkit-scrollbar { width: 4px; }
+        .card.scrollable::-webkit-scrollbar-track { background: transparent; }
+        .card.scrollable::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+
+        .uri-box { background: var(--accent-bg); border: 1px solid var(--accent-border); border-radius: 8px; padding: 0.6rem 0.8rem; font-size: 0.68rem; color: var(--text-muted); word-break: break-all; max-height: 60px; overflow-y: auto; cursor: text; user-select: all; }
+        .uri-box::-webkit-scrollbar { width: 3px; }
+        .uri-box::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+
+        .copy-flash { background: rgba(255,122,0,0.2) !important; }
+
+        .tag { font-size: 0.75rem; padding: 0.25rem 0.65rem; border-radius: 999px; display: inline-flex; align-items: center; gap: 0.3rem; }
+
+        .hidden { display: none !important; }
+
+        @media (max-width: 480px) {
+            .card { padding: 2rem 1.5rem; }
+            .totp-cell { width: 40px; height: 48px; font-size: 1.2rem; }
+            .shield-wrap { width: 64px; height: 64px; }
+            .shield-wrap i { font-size: 1.6rem; }
+        }
+    </style>
+</head>
+<body>
+
+    <div id="toast-container" aria-live="polite"></div>
+
+    <!-- ЭКРАН 1 -->
+    <section id="screen-welcome" class="screen active" role="main">
+        <div class="card text-center">
+            <div class="shield-wrap">
+                <i class="fa-solid fa-shield-halved"></i>
+            </div>
+            <h1 class="heading-main mb-3">Двухфакторная<br>аутентификация</h1>
+            <p class="text-base mb-1" style="color:var(--text-muted); font-weight:300;">Добро пожаловать</p>
+            <p class="text-sm mb-8" style="color:var(--text-muted); font-weight:200; max-width:300px; margin:0 auto 2rem;">
+                Создайте аккаунт с дополнительной защитой для ваших данных
+            </p>
+            <button class="btn w-full" id="btn-go-register">
+                <i class="fa-solid fa-user-plus"></i> Регистрация
+            </button>
+            <div class="mt-6 flex items-center justify-center gap-4 text-xs" style="color:var(--text-muted);">
+                <span class="flex items-center gap-1"><i class="fa-solid fa-shield-halved" style="color:var(--accent);"></i> TOTP 2FA</span>
+                <span style="color:#333;">|</span>
+                <span class="flex items-center gap-1"><i class="fa-solid fa-lock" style="color:var(--accent-dim);"></i> Автономно</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- ЭКРАН 2 -->
+    <section id="screen-register" class="screen" role="main">
+        <div class="card scrollable">
+            <div class="step-indicator">
+                <div class="step-dot active" id="step-1">1</div>
+                <div class="step-line" id="line-1"></div>
+                <div class="step-dot" id="step-2">2</div>
+            </div>
+            <h2 class="heading-sub mb-1">Регистрация</h2>
+            <p class="text-sm mb-6" style="color:var(--text-muted); font-weight:300;">Придумайте логин и надёжный пароль</p>
+            <form id="register-form" novalidate autocomplete="off">
+                <div class="mb-5">
+                    <label class="block text-xs font-medium mb-2 tracking-wide" style="color:var(--text-muted);">ЛОГИН</label>
+                    <div class="input-wrap">
+                        <i class="fa-solid fa-at input-icon"></i>
+                        <input type="text" id="reg-login" class="input-field" placeholder="Введите логин" minlength="3" maxlength="30" required aria-label="Логин">
+                    </div>
+                    <p id="login-error" class="text-xs mt-1 hidden" style="color:#fca5a5;"></p>
+                </div>
+                <div class="mb-5">
+                    <label class="block text-xs font-medium mb-2 tracking-wide" style="color:var(--text-muted);">ПАРОЛЬ</label>
+                    <div class="input-wrap">
+                        <i class="fa-solid fa-key input-icon"></i>
+                        <input type="password" id="reg-password" class="input-field" style="padding-right:2.8rem;" placeholder="Придумайте пароль" required aria-label="Пароль">
+                        <button type="button" class="toggle-pw" data-target="reg-password" aria-label="Показать пароль"><i class="fa-solid fa-eye"></i></button>
+                    </div>
+                    <div class="strength-bar">
+                        <div class="bar-segment" id="seg-1"></div>
+                        <div class="bar-segment" id="seg-2"></div>
+                        <div class="bar-segment" id="seg-3"></div>
+                        <div class="bar-segment" id="seg-4"></div>
+                    </div>
+                    <p class="strength-label" id="strength-label">&nbsp;</p>
+                    <div class="text-xs mt-2 space-y-1" style="color:var(--text-muted);">
+                        <p id="hint-len"><i class="fa-solid fa-circle" style="font-size:5px;vertical-align:middle;margin-right:4px;"></i>Минимум 6 символов</p>
+                        <p id="hint-upper"><i class="fa-solid fa-circle" style="font-size:5px;vertical-align:middle;margin-right:4px;"></i>Заглавная буква</p>
+                        <p id="hint-digit"><i class="fa-solid fa-circle" style="font-size:5px;vertical-align:middle;margin-right:4px;"></i>Цифра</p>
+                        <p id="hint-special"><i class="fa-solid fa-circle" style="font-size:5px;vertical-align:middle;margin-right:4px;"></i>Спецсимвол (!@#$%^&*)</p>
+                    </div>
+                </div>
+                <div class="mb-6">
+                    <label class="block text-xs font-medium mb-2 tracking-wide" style="color:var(--text-muted);">ПОВТОРИТЕ ПАРОЛЬ</label>
+                    <div class="input-wrap">
+                        <i class="fa-solid fa-lock input-icon"></i>
+                        <input type="password" id="reg-password2" class="input-field" style="padding-right:2.8rem;" placeholder="Повторите пароль" required aria-label="Повтор пароля">
+                        <button type="button" class="toggle-pw" data-target="reg-password2" aria-label="Показать пароль"><i class="fa-solid fa-eye"></i></button>
+                    </div>
+                    <p id="match-error" class="text-xs mt-1 hidden" style="color:#fca5a5;"></p>
+                </div>
+                <button type="submit" class="btn w-full" id="btn-register"><i class="fa-solid fa-arrow-right"></i> Далее</button>
+            </form>
+        </div>
+    </section>
+
+    <!-- ЭКРАН 3 -->
+    <section id="screen-2fa" class="screen" role="main">
+        <div class="card scrollable">
+            <div class="step-indicator">
+                <div class="step-dot done" id="step-1b"><i class="fa-solid fa-check" style="font-size:0.65rem;"></i></div>
+                <div class="step-line done"></div>
+                <div class="step-dot active" id="step-2b">2</div>
+            </div>
+            <h2 class="heading-sub mb-1">Двухфакторная аутентификация</h2>
+            <p class="text-sm mb-5" style="color:var(--text-muted); font-weight:300;">Отсканируйте QR-код или введите ключ вручную</p>
+            <div class="flex flex-wrap gap-2 mb-5">
+                <span class="tag" style="background:var(--accent-bg);color:var(--accent);border:1px solid var(--accent-border);"><i class="fa-brands fa-google mr-1"></i>Google Auth</span>
+                <span class="tag" style="background:var(--accent-bg);color:var(--accent-dim);border:1px solid var(--accent-border);"><i class="fa-solid fa-shield mr-1"></i>Authy</span>
+                <span class="tag" style="background:var(--accent-bg);color:var(--accent);border:1px solid var(--accent-border);"><i class="fa-solid fa-vault mr-1"></i>1Password</span>
+                <span class="tag" style="background:var(--accent-bg);color:var(--accent-dim);border:1px solid var(--accent-border);"><i class="fa-solid fa-key mr-1"></i>Яндекс Ключ</span>
+            </div>
+            <div class="text-center mb-4">
+                <div class="qr-box" id="qr-box">
+                    <div class="qr-placeholder" id="qr-placeholder"><i class="fa-solid fa-qrcode"></i><span>Генерация...</span></div>
+                    <img id="qr-image" src="" alt="QR-код 2FA" style="display:none; width:200px; height:200px;">
+                </div>
+            </div>
+            <div class="mb-3">
+                <p class="text-xs mb-2" style="color:var(--text-muted);">Секретный ключ (введите вручную в приложении):</p>
+                <div class="flex items-center gap-2">
+                    <div class="secret-key flex-1" id="secret-display">---</div>
+                    <button id="btn-copy-secret" class="btn" style="padding:0.6rem 0.9rem;font-size:0.8rem;" aria-label="Копировать ключ"><i class="fa-regular fa-copy"></i></button>
+                </div>
+            </div>
+            <div class="mb-5" id="uri-section" style="display:none;">
+                <p class="text-xs mb-2" style="color:var(--text-muted);">URI-ссылка (альтернативный способ):</p>
+                <div class="uri-box" id="uri-display"></div>
+                <button id="btn-copy-uri" class="text-xs mt-1 bg-transparent border-none cursor-pointer" style="color:var(--accent);"><i class="fa-regular fa-copy mr-1"></i>Копировать URI</button>
+            </div>
+            <div class="flex items-center gap-3 mb-5">
+                <div class="flex-1 h-px" style="background:var(--border);"></div>
+                <span class="text-xs" style="color:var(--text-muted);">Введите код из приложения</span>
+                <div class="flex-1 h-px" style="background:var(--border);"></div>
+            </div>
+            <div class="flex items-center gap-4 mb-4">
+                <div class="totp-cells flex-1" id="totp-cells">
+                    <input type="text" maxlength="1" class="totp-cell" inputmode="numeric" aria-label="Цифра 1">
+                    <input type="text" maxlength="1" class="totp-cell" inputmode="numeric" aria-label="Цифра 2">
+                    <input type="text" maxlength="1" class="totp-cell" inputmode="numeric" aria-label="Цифра 3">
+                    <input type="text" maxlength="1" class="totp-cell" inputmode="numeric" aria-label="Цифра 4">
+                    <input type="text" maxlength="1" class="totp-cell" inputmode="numeric" aria-label="Цифра 5">
+                    <input type="text" maxlength="1" class="totp-cell" inputmode="numeric" aria-label="Цифра 6">
+                </div>
+                <div class="timer-ring">
+                    <svg width="36" height="36" viewBox="0 0 36 36">
+                        <circle class="ring-bg" cx="18" cy="18" r="15"/>
+                        <circle class="ring-fg" id="timer-circle" cx="18" cy="18" r="15" stroke-dasharray="94.25" stroke-dashoffset="0"/>
+                    </svg>
+                    <div class="ring-text" id="timer-text">30</div>
+                </div>
+            </div>
+            <p id="totp-error" class="text-xs mb-4 hidden" style="color:#fca5a5;"></p>
+            <button class="btn w-full" id="btn-verify-totp" disabled><i class="fa-solid fa-check-double"></i> Подтвердить код</button>
+            <button class="w-full text-xs mt-3 py-2 bg-transparent border-none cursor-pointer" style="color:var(--text-muted);" id="btn-back-register"><i class="fa-solid fa-arrow-left mr-1"></i> Назад</button>
+        </div>
+    </section>
+
+    <!-- ЭКРАН 4 -->
+    <section id="screen-success" class="screen" role="main">
+        <div class="card text-center">
+            <div class="flex justify-center mb-6"><div class="success-icon"><i class="fa-solid fa-check"></i></div></div>
+            <h2 class="heading-sub mb-2">Регистрация завершена</h2>
+            <p class="text-sm mb-2" style="color:var(--text-muted); font-weight:300;">Ваш аккаунт успешно создан и защищён двухфакторной аутентификацией</p>
+            <div class="inline-flex items-center gap-2 text-xs px-4 py-2 rounded-full mb-6" style="background:rgba(34,197,94,0.1);color:#86efac;border:1px solid rgba(34,197,94,0.2);">
+                <i class="fa-solid fa-shield-halved"></i>
+                <span id="success-login">user</span> — защищён
+            </div>
+            <br>
+            <button class="btn" id="btn-to-home"><i class="fa-solid fa-house"></i> На главную</button>
+        </div>
+    </section>
+
+    <script>
+    var currentScreen = 'screen-welcome';
+    var secretBase32 = '';
+    var currentURI = '';
+    var timerInterval = null;
+    var pendingLogin = '';
+
+    /* ==================================================================
+       TOTP — АВТОНОМНАЯ РЕАЛИЗАЦИЯ
+       ================================================================== */
+    var BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+
+    function base32Encode(bytes) {
+        var bits = '';
+        for (var i = 0; i < bytes.length; i++) {
+            var b = bytes[i];
+            for (var j = 7; j >= 0; j--) bits += (b >> j) & 1 ? '1' : '0';
+        }
+        var result = '';
+        for (var i = 0; i + 5 <= bits.length; i += 5) result += BASE32[parseInt(bits.substr(i, 5), 2)];
+        while (result.length % 8 !== 0) result += '=';
+        return result;
+    }
+
+    function base32Decode(str) {
+        str = str.replace(/[\s\-=]+/g, '').toUpperCase();
+        var bits = '';
+        for (var i = 0; i < str.length; i++) {
+            var idx = BASE32.indexOf(str[i]);
+            if (idx === -1) continue;
+            var val = idx.toString(2);
+            while (val.length < 5) val = '0' + val;
+            bits += val;
+        }
+        var bytes = [];
+        for (var i = 0; i + 8 <= bits.length; i += 8) bytes.push(parseInt(bits.substr(i, 8), 2));
+        return new Uint8Array(bytes);
+    }
+
+    function generateSecret() {
+        var bytes = new Uint8Array(20);
+        crypto.getRandomValues(bytes);
+        return base32Encode(bytes);
+    }
+
+    function hmacSha1(keyBytes, messageBytes) {
+        return crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-1' }, false, ['sign'])
+        .then(function(k) { return crypto.subtle.sign('HMAC', k, messageBytes); })
+        .then(function(sig) { return new Uint8Array(sig); });
+    }
+
+    function computeHOTP(secretB32, counter) {
+        var keyBytes = base32Decode(secretB32);
+        var cb = new Uint8Array(8);
+        var tmp = counter;
+        for (var i = 7; i >= 0; i--) { cb[i] = tmp & 0xFF; tmp = Math.floor(tmp / 256); }
+        return hmacSha1(keyBytes, cb).then(function(hmac) {
+            var off = hmac[hmac.length - 1] & 0x0F;
+            var code = ((hmac[off] & 0x7F) << 24) | ((hmac[off+1] & 0xFF) << 16) | ((hmac[off+2] & 0xFF) << 8) | (hmac[off+3] & 0xFF);
+            return (code % 1000000).toString().padStart(6, '0');
+        });
+    }
+
+    function computeTOTP(secretB32) {
+        return computeHOTP(secretB32, Math.floor(Date.now() / 1000 / 30));
+    }
+
+    function generateTOTPURI(issuer, label, secret) {
+        return 'otpauth://totp/' + encodeURIComponent(issuer + ':' + label) + '?secret=' + secret + '&issuer=' + encodeURIComponent(issuer) + '&algorithm=SHA1&digits=6&period=30';
+    }
+
+    function verifyTOTP(secretB32, inputCode) {
+        var c = Math.floor(Date.now() / 1000 / 30);
+        return Promise.all([computeHOTP(secretB32, c-1), computeHOTP(secretB32, c), computeHOTP(secretB32, c+1)])
+        .then(function(codes) { return codes.indexOf(inputCode) !== -1; });
+    }
+
+    /* ==================================================================
+       QR
+       ================================================================== */
+    var qrServers = [
+        'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=',
+        'https://quickchart.io/qr?text=',
+        'https://chart.googleapis.com/chart?chs=200x200&cht=qr&chl='
+    ];
+    var qrTryIndex = 0;
+
+    function generateQRImage(uriString) {
+        var img = document.getElementById('qr-image'), ph = document.getElementById('qr-placeholder');
+        qrTryIndex = 0;
+        tryQR(img, ph, uriString);
+    }
+    function tryQR(img, ph, uri) {
+        if (qrTryIndex >= qrServers.length) { showQRFallback(uri); return; }
+        img.onload = function() { img.style.display = 'block'; ph.style.display = 'none'; };
+        img.onerror = function() { qrTryIndex++; tryQR(img, ph, uri); };
+        img.src = qrServers[qrTryIndex] + encodeURIComponent(uri);
+    }
+    function showQRFallback(uri) {
+        var ph = document.getElementById('qr-placeholder');
+        ph.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="font-size:1.6rem;color:#f59e0b;"></i><span style="color:#f59e0b;text-align:center;padding:0 8px;">QR-серверы недоступны. Используйте секретный ключ.</span>';
+        ph.style.display = 'flex';
+        document.getElementById('qr-image').style.display = 'none';
+        document.getElementById('uri-section').style.display = 'block';
+        document.getElementById('uri-display').textContent = uri;
+        showToast('QR не загрузился — используйте секретный ключ вручную', 'info');
+    }
+
+    /* ==================================================================
+       НАВИГАЦИЯ
+       ================================================================== */
+    function showScreen(id, callback) {
+        var cur = document.querySelector('.screen.active');
+        if (cur) cur.classList.remove('active');
+        setTimeout(function() {
+            var t = document.getElementById(id);
+            if (t) { t.classList.add('active'); currentScreen = id; }
+            if (id === 'screen-2fa') { startTimer(); var fc = document.querySelector('#totp-cells .totp-cell'); if (fc) setTimeout(function(){ fc.focus(); }, 200); }
+            else stopTimer();
+            if (id === 'screen-2fa') {
+                var s1 = document.getElementById('step-1'); if (s1) { s1.className = 'step-dot done'; s1.innerHTML = '<i class="fa-solid fa-check" style="font-size:0.65rem;"></i>'; }
+                var s2 = document.getElementById('step-2'); if (s2) s2.className = 'step-dot active';
+                var l1 = document.getElementById('line-1'); if (l1) l1.className = 'step-line done';
+            }
+            if (typeof callback === 'function') callback();
+        }, cur ? 80 : 0);
+    }
+
+    function showToast(msg, type) {
+        type = type || 'info';
+        var c = document.getElementById('toast-container'), t = document.createElement('div');
+        t.className = 'toast toast-' + type;
+        var icons = { error: 'fa-circle-xmark', success: 'fa-circle-check', info: 'fa-circle-info' };
+        t.innerHTML = '<i class="fa-solid ' + (icons[type]||icons.info) + '"></i><span>' + msg + '</span>';
+        c.appendChild(t);
+        setTimeout(function() { t.classList.add('toast-out'); setTimeout(function() { t.remove(); }, 200); }, 4000);
+    }
+
+    /* ==================================================================
+       ПАРОЛЬ
+       ================================================================== */
+    document.querySelectorAll('.toggle-pw').forEach(function(btn) {
+        btn.addEventListener('click', function(e) {
+            e.preventDefault();
+            var inp = document.getElementById(this.getAttribute('data-target'));
+            if (!inp) return;
+            var ic = this.querySelector('i');
+            if (inp.type === 'password') { inp.type = 'text'; ic.className = 'fa-solid fa-eye-slash'; }
+            else { inp.type = 'password'; ic.className = 'fa-solid fa-eye'; }
+        });
+    });
+
+    function checkStrength(pw) {
+        if (!pw) return { level:'none', text:'', color:'transparent', score:0 };
+        var s = 0;
+        if (pw.length >= 6) s++; if (pw.length >= 8) s++; if (pw.length >= 10) s++;
+        if (/[a-zа-яё]/.test(pw)) s++; if (/[A-ZА-ЯЁ]/.test(pw)) s++;
+        if (/\d/.test(pw)) s++; if (/[^a-zA-Zа-яёА-ЯЁ0-9]/.test(pw)) s++;
+        if (s <= 2) return { level:'bad', text:'Плохой', color:'#ef4444', score:s };
+        if (s <= 4) return { level:'medium', text:'Средний', color:'#f59e0b', score:s };
+        if (s <= 5) return { level:'good', text:'Хороший', color:'#22c55e', score:s };
+        return { level:'excellent', text:'Отличный', color:'#FF7A00', score:s };
+    }
+    function updateStrengthUI(st) {
+        var segs = [document.getElementById('seg-1'), document.getElementById('seg-2'), document.getElementById('seg-3'), document.getElementById('seg-4')];
+        var label = document.getElementById('strength-label');
+        var filled = { none:0, bad:1, medium:2, good:3, excellent:4 }[st.level] || 0;
+        for (var i = 0; i < segs.length; i++) {
+            if (i < filled) { segs[i].style.background = st.color; }
+            else { segs[i].style.background = '#1a1a1a'; }
+        }
+        label.textContent = st.text || '\u00A0'; label.style.color = st.color || 'var(--text-muted)';
+        var pw = document.getElementById('reg-password').value;
+        setH('hint-len', pw.length >= 6); setH('hint-upper', /[A-ZА-ЯЁ]/.test(pw));
+        setH('hint-digit', /\d/.test(pw)); setH('hint-special', /[^a-zA-Zа-яёА-ЯЁ0-9]/.test(pw));
+    }
+    function setH(id, met) {
+        var el = document.getElementById(id), ic = el.querySelector('i');
+        if (met) { el.style.color = '#86efac'; ic.className = 'fa-solid fa-check'; ic.style.fontSize = '9px'; }
+        else { el.style.color = 'var(--text-muted)'; ic.className = 'fa-solid fa-circle'; ic.style.fontSize = '5px'; }
+    }
+
+    document.getElementById('reg-password').addEventListener('input', function() {
+        updateStrengthUI(checkStrength(this.value));
+        document.getElementById('match-error').classList.add('hidden');
+        document.getElementById('reg-password2').classList.remove('input-error', 'input-success');
+    });
+    document.getElementById('reg-password2').addEventListener('input', function() {
+        var p1 = document.getElementById('reg-password').value, p2 = this.value, err = document.getElementById('match-error');
+        if (!p2) { err.classList.add('hidden'); this.classList.remove('input-error','input-success'); return; }
+        if (p1 !== p2) { err.textContent = 'Пароли не совпадают'; err.classList.remove('hidden'); this.classList.add('input-error'); this.classList.remove('input-success'); }
+        else { err.classList.add('hidden'); this.classList.remove('input-error'); this.classList.add('input-success'); }
+    });
+
+    /* ==================================================================
+       ФОРМА РЕГИСТРАЦИИ
+       ================================================================== */
+    document.getElementById('register-form').addEventListener('submit', function(e) {
+        e.preventDefault(); e.stopPropagation();
+        var login = document.getElementById('reg-login').value.trim();
+        var pw = document.getElementById('reg-password').value, pw2 = document.getElementById('reg-password2').value;
+        var le = document.getElementById('login-error'), me = document.getElementById('match-error');
+        le.classList.add('hidden'); me.classList.add('hidden');
+        document.getElementById('reg-login').classList.remove('input-error');
+        document.getElementById('reg-password2').classList.remove('input-error');
+        var ok = true;
+        if (login.length < 3) { le.textContent = 'Логин должен быть не менее 3 символов'; le.classList.remove('hidden'); document.getElementById('reg-login').classList.add('input-error'); ok = false; }
+        else if (!/^[a-zA-Z0-9_-]+$/.test(login)) { le.textContent = 'Логин может содержать только латиницу, цифры, _ и -'; le.classList.remove('hidden'); document.getElementById('reg-login').classList.add('input-error'); ok = false; }
+        if (checkStrength(pw).level === 'bad') { showToast('Пароль слишком слабый. Добавьте цифры, заглавные буквы или спецсимволы', 'error'); ok = false; }
+        if (pw !== pw2) { me.textContent = 'Пароли не совпадают'; me.classList.remove('hidden'); document.getElementById('reg-password2').classList.add('input-error'); ok = false; }
+        if (!ok) return;
+        if (!window.crypto || !window.crypto.subtle) { showToast('Web Crypto API недоступен. Откройте через HTTPS или localhost.', 'error'); return; }
+        pendingLogin = login;
+        document.getElementById('qr-image').style.display = 'none'; document.getElementById('qr-image').src = '';
+        document.getElementById('qr-placeholder').style.display = 'flex';
+        document.getElementById('qr-placeholder').innerHTML = '<i class="fa-solid fa-qrcode"></i><span>Генерация...</span>';
+        document.getElementById('secret-display').textContent = '...';
+        document.getElementById('uri-section').style.display = 'none';
+        showScreen('screen-2fa', function() { setTimeout(function() { setup2FA(pendingLogin); }, 200); });
+    });
+
+    function setup2FA(username) {
+        try {
+            secretBase32 = generateSecret();
+            currentURI = generateTOTPURI('2FA', username, secretBase32);
+            document.getElementById('secret-display').textContent = secretBase32;
+            generateQRImage(currentURI);
+        } catch (err) { console.error('2FA:', err); showToast('Ошибка 2FA: ' + err.message, 'error'); }
+    }
+
+    /* ==================================================================
+       ПРОВЕРКА TOTP
+       ================================================================== */
+    function doVerify() {
+        var cells = document.querySelectorAll('#totp-cells .totp-cell'), code = '';
+        cells.forEach(function(c) { code += c.value; });
+        if (code.length !== 6) { showToast('Введите все 6 цифр', 'error'); return; }
+        var btn = document.getElementById('btn-verify-totp');
+        btn.disabled = true;
+        btn.innerHTML = '<span style="width:18px;height:18px;border:2px solid rgba(255,255,255,0.3);border-top-color:#fff;border-radius:50%;display:inline-block;animation:spin 0.7s linear infinite;"></span> Проверка...';
+        verifyTOTP(secretBase32, code).then(function(valid) {
+            btn.innerHTML = '<i class="fa-solid fa-check-double"></i> Подтвердить код';
+            if (valid) {
+                document.getElementById('success-login').textContent = pendingLogin;
+                stopTimer(); showScreen('screen-success'); showToast('Аккаунт успешно создан!', 'success');
+            } else {
+                document.getElementById('totp-error').textContent = 'Неверный код. Дождитесь нового и попробуйте снова.';
+                document.getElementById('totp-error').classList.remove('hidden');
+                cells.forEach(function(c) { c.value = ''; }); cells[0].focus(); btn.disabled = true;
+            }
+        }).catch(function(err) {
+            btn.innerHTML = '<i class="fa-solid fa-check-double"></i> Подтвердить код';
+            showToast('Ошибка: ' + err.message, 'error'); btn.disabled = false;
+        });
+    }
+
+    /* ==================================================================
+       ЯЧЕЙКИ TOTP
+       ================================================================== */
+    document.querySelectorAll('#totp-cells .totp-cell').forEach(function(cell, idx, cells) {
+        cell.addEventListener('input', function() { this.value = this.value.replace(/[^0-9]/g, ''); if (this.value && idx < cells.length - 1) cells[idx + 1].focus(); checkC(); });
+        cell.addEventListener('keydown', function(e) { if (e.key === 'Backspace' && !this.value && idx > 0) { cells[idx-1].focus(); cells[idx-1].value = ''; checkC(); } if (e.key === 'Enter') { e.preventDefault(); doVerify(); } });
+        cell.addEventListener('paste', function(e) { e.preventDefault(); var t = (e.clipboardData||window.clipboardData).getData('text').replace(/[^0-9]/g,''); if (t.length >= 6) { for (var i=0;i<6;i++) cells[i].value=t[i]; cells[5].focus(); checkC(); } });
+    });
+    function checkC() { var cells = document.querySelectorAll('#totp-cells .totp-cell'), f = true; cells.forEach(function(c){ if(!c.value) f=false; }); document.getElementById('btn-verify-totp').disabled = !f; if(f) document.getElementById('totp-error').classList.add('hidden'); }
+
+    /* ==================================================================
+       ТАЙМЕР
+       ================================================================== */
+    function startTimer() { stopTimer(); updateT(30); timerInterval = setInterval(function() { var r = 30 - (Math.floor(Date.now()/1000) % 30); updateT(r); if (r === 30) { document.querySelectorAll('#totp-cells .totp-cell').forEach(function(c){c.value='';}); document.getElementById('btn-verify-totp').disabled = true; } }, 1000); }
+    function stopTimer() { if (timerInterval) { clearInterval(timerInterval); timerInterval = null; } }
+    function updateT(s) {
+        var c = document.getElementById('timer-circle'), t = document.getElementById('timer-text');
+        c.style.strokeDashoffset = 94.25 * (1 - s / 30);
+        t.textContent = s;
+        if (s <= 5) { c.style.stroke = '#ef4444'; t.style.color = '#ef4444'; }
+        else { c.style.stroke = 'var(--accent)'; t.style.color = 'var(--accent)'; }
+    }
+
+    /* ==================================================================
+       КОПИРОВАНИЕ
+       ================================================================== */
+    document.getElementById('btn-copy-secret').addEventListener('click', function() { cpTxt(secretBase32, document.getElementById('secret-display')); });
+    document.getElementById('btn-copy-uri').addEventListener('click', function() { cpTxt(currentURI, document.getElementById('uri-display')); });
+    function cpTxt(text, el) {
+        if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(function(){onCp(el);}).catch(function(){fbCp(text,el);}); }
+        else fbCp(text,el);
+    }
+    function fbCp(text, el) { var ta = document.createElement('textarea'); ta.value = text; ta.style.position='fixed'; ta.style.left='-9999px'; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta); onCp(el); }
+    function onCp(el) { showToast('Скопировано', 'success'); if (el) { el.classList.remove('copy-flash'); void el.offsetWidth; el.classList.add('copy-flash'); setTimeout(function(){ el.classList.remove('copy-flash'); }, 400); } }
+
+    /* ==================================================================
+       КНОПКИ НАВИГАЦИИ
+       ================================================================== */
+    document.getElementById('btn-go-register').addEventListener('click', function() { showScreen('screen-register'); });
+    document.getElementById('btn-verify-totp').addEventListener('click', function() { doVerify(); });
+    document.getElementById('btn-back-register').addEventListener('click', function() {
+        stopTimer();
+        var s1 = document.getElementById('step-1'); if (s1) { s1.className='step-dot active'; s1.textContent='1'; }
+        var s2 = document.getElementById('step-2'); if (s2) s2.className='step-dot';
+        var l1 = document.getElementById('line-1'); if (l1) l1.className='step-line';
+        showScreen('screen-register');
+    });
+    document.getElementById('btn-to-home').addEventListener('click', function() { resetAll(); });
+
+    /* ==================================================================
+       СБРОС
+       ================================================================== */
+    function resetAll() {
+        document.getElementById('register-form').reset();
+        document.getElementById('reg-password').type = 'password';
+        document.getElementById('reg-password2').type = 'password';
+        document.querySelectorAll('.toggle-pw i').forEach(function(i) { i.className = 'fa-solid fa-eye'; });
+        updateStrengthUI({ level:'none', text:'', color:'transparent', score:0 });
+        ['login-error','match-error','totp-error'].forEach(function(id) { document.getElementById(id).classList.add('hidden'); });
+        document.querySelectorAll('.input-field').forEach(function(i) { i.classList.remove('input-error','input-success'); });
+        document.querySelectorAll('#totp-cells .totp-cell').forEach(function(c) { c.value = ''; });
+        document.getElementById('btn-verify-totp').disabled = true;
+        document.getElementById('btn-verify-totp').innerHTML = '<i class="fa-solid fa-check-double"></i> Подтвердить код';
+        var s1 = document.getElementById('step-1'); if (s1) { s1.className='step-dot active'; s1.textContent='1'; }
+        var s2 = document.getElementById('step-2'); if (s2) s2.className='step-dot';
+        var l1 = document.getElementById('line-1'); if (l1) l1.className='step-line';
+        secretBase32 = ''; currentURI = ''; pendingLogin = '';
+        document.getElementById('secret-display').textContent = '---';
+        document.getElementById('qr-image').style.display = 'none'; document.getElementById('qr-image').src = '';
+        document.getElementById('qr-placeholder').style.display = 'flex';
+        document.getElementById('qr-placeholder').innerHTML = '<i class="fa-solid fa-qrcode"></i><span>Генерация...</span>';
+        document.getElementById('uri-section').style.display = 'none';
+        showScreen('screen-welcome');
+    }
+    </script>
+</body>
+</html>
